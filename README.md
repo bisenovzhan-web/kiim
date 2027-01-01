@@ -40,6 +40,10 @@ Use any host that runs Docker or Node.js and has a permanent disk. Run one copy 
 - `PORT`: port to listen on, 3000 by default
 - `TRUST_PROXY=1`: set this when the host puts its own HTTPS proxy in front of the app. The proxy must pass on `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`.
 
+## What Kiim earns
+
+`BUYER_PCT` and `SELLER_PCT` in `public/shared.js` set the fee on each sale, 5% from each side. For a 10 000 ₸ item the buyer pays 10 500 ₸ plus delivery, the seller gets 9 500 ₸ and Kiim keeps 1 000 ₸, before the payment company's own fee. Orders keep the fee they were made with. Admins see the total on the Moderation page.
+
 ## Before real customers
 
 - **Payments are in test mode.** Orders are marked as paid without charging anyone. A payment provider that can hold and release money must be connected in `server.js`, where orders are created, confirmed, cancelled and refunded.

@@ -24,5 +24,7 @@ CREATE INDEX IF NOT EXISTS orders_buyer ON orders(buyer);
 CREATE INDEX IF NOT EXISTS orders_seller ON orders(seller);
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY,item INTEGER NOT NULL REFERENCES items(id),user INTEGER NOT NULL REFERENCES users(id),reason TEXT NOT NULL,open INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,UNIQUE(item,user));
 `);
+  // Databases made before seller fees existed.
+  if(!db.prepare('PRAGMA table_info(orders)').all().some(c=>c.name==='commission'))db.exec('ALTER TABLE orders ADD COLUMN commission INTEGER NOT NULL DEFAULT 0');
   return db;
 }

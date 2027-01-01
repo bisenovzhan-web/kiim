@@ -4,6 +4,9 @@ import {mkdtempSync,rmSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApp} from '../server.js';
+import {openDb} from '../db.js';
+import {DatabaseSync} from 'node:sqlite';
+import {BUYER_PCT,SELLER_PCT,share} from '../public/shared.js';
 
 const dir=mkdtempSync(join(tmpdir(),'kiim-')),{server,db}=createApp({dataDir:dir});
 await new Promise(r=>server.listen(0,r));const base='http://localhost:'+server.address().port;
@@ -15,7 +18,7 @@ const anon=person(),sel=await join_('Seller'),buy=await join_('Buyer'),oth=await
 const good={title:'Синее Платье',note:'',brand:'Zara',cat:'dress',who:'w',size:'M',cond:'g',city:'ala',price:10000,photos:[JPG]};
 const list=async(x={})=>{const r=await sel('POST','/items',{...good,...x});assert.equal(r.s,200);return r.id};
 const addr={ship:'pickup',name:'Buyer B',phone:'+7 700 123 45 67',address:'Almaty, Abay 1'};
-const order=(u,id,price=10000,x={})=>u('POST',`/items/${id}/order`,{...addr,total:price+900+300,...x});
+const order=(u,id,price=10000,x={})=>u('POST',`/items/${id}/order`,{...addr,total:price+900+share(price,BUYER_PCT),...x});
 
 test('accounts',async()=>{
   assert.equal((await anon('POST','/register',{email:'SELLER@t.kz',name:'Xx',city:'ala',password:'password1'})).s,409);
@@ -76,6 +79,18 @@ test('cancel, problem and refund',async()=>{
   assert.ok((await adm('GET','/admin')).orders.some(x=>x.id===o));assert.equal((await adm('POST',`/orders/${o}/refund`)).s,200);
   assert.equal((await anon('GET','/items/'+id)).s,404);assert.equal((await buy('GET','/items/'+id)).item.status,'hidden');
   await sel('PUT','/items/'+id,{...good,photos:(await sel('GET','/items/'+id)).item.photos});assert.equal((await anon('GET','/items/'+id)).item.status,'active');
+});
+test('Kiim earns its percent only on completed sales',async()=>{
+  const before=(await adm('GET','/admin')),id=await list({price:9990}),o=(await order(buy,id,9990)).id,fee=share(9990,BUYER_PCT),com=share(9990,SELLER_PCT);
+  const r=(await sel('GET','/orders/'+o)).order;assert.equal(r.fee,fee);assert.equal(r.commission,com);
+  let a=await adm('GET','/admin');assert.equal(a.waiting-before.waiting,fee+com);assert.deepEqual(a.earned,before.earned);
+  await sel('POST',`/orders/${o}/ship`);await buy('POST',`/orders/${o}/receive`);await buy('POST',`/orders/${o}/confirm`);
+  a=await adm('GET','/admin');assert.equal(a.waiting,before.waiting);assert.equal(a.earned.sales,before.earned.sales+1);assert.equal(a.earned.buyers-before.earned.buyers,fee);assert.equal(a.earned.sellers-before.earned.sellers,com);
+  const c=(await order(oth,await list())).id;await oth('POST',`/orders/${c}/cancel`);assert.deepEqual((await adm('GET','/admin')).earned,a.earned);
+});
+test('an older database gets the seller fee column',()=>{
+  const d=mkdtempSync(join(tmpdir(),'kiim-old-'));openDb(d).close();let x=new DatabaseSync(join(d,'kiim.db'));x.exec('ALTER TABLE orders DROP COLUMN commission');x.close();
+  x=openDb(d);assert.equal(x.prepare('SELECT count(commission) n FROM orders').get().n,0);x.close();openDb(d).close();rmSync(d,{recursive:true});
 });
 test('reports and moderation',async()=>{
   const id=await list();assert.equal((await buy('POST',`/items/${id}/report`,{text:'fake'})).s,200);assert.equal((await buy('GET','/admin')).s,404);

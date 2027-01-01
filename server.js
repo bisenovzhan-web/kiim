@@ -5,7 +5,7 @@ import {readFile,writeFile,unlink} from 'node:fs/promises';
 import {join,extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {openDb} from './db.js';
-import {CATS,WHO,COND,CITY,SIZES,SHIP,FEE,MIN_PRICE,MAX_PRICE,MIN_OFFER,MAX_PHOTOS} from './public/shared.js';
+import {CATS,WHO,COND,CITY,SIZES,SHIP,BUYER_PCT,SELLER_PCT,share,MIN_PRICE,MAX_PRICE,MIN_OFFER,MAX_PHOTOS} from './public/shared.js';
 
 const ROOT=fileURLToPath(new URL('.',import.meta.url)),PUB=join(ROOT,'public');
 const DAY=864e5,SESSION=30*DAY,PAGE=24,MAX_BODY=12e6,MAX_PHOTO=2e6;
@@ -71,7 +71,7 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
   // A person who is only an admin may act on an order only while it has a problem.
   const canDo=(o,me,a)=>{const [who,from]=STEP[a],r=roles(o,me);return from.includes(o.status)&&who.some(w=>r.includes(w)&&(w!=='admin'||o.status==='problem'))};
   const getOrder=(id,me)=>{const o=one('SELECT * FROM orders WHERE id=?',id);if(!o||!roles(o,me).length)notFound();return o};
-  const orderOut=(o,me)=>({id:o.id,price:o.price,ship:o.ship,shipCost:o.ship_cost,fee:o.fee,name:o.name,phone:o.phone,address:o.address,track:o.track,problem:o.problem,status:o.status,rating:o.rating,review:o.review,created:o.created,role:roles(o,me)[0],buyer:userName(o.buyer),seller:userName(o.seller),item:itemOut(getItem(o.item),me),can:Object.keys(STEP).filter(a=>canDo(o,me,a)),canRate:o.buyer===me.id&&o.status==='completed'&&o.rating==null});
+  const orderOut=(o,me)=>({id:o.id,price:o.price,ship:o.ship,shipCost:o.ship_cost,fee:o.fee,commission:o.commission,name:o.name,phone:o.phone,address:o.address,track:o.track,problem:o.problem,status:o.status,rating:o.rating,review:o.review,created:o.created,role:roles(o,me)[0],buyer:userName(o.buyer),seller:userName(o.seller),item:itemOut(getItem(o.item),me),can:Object.keys(STEP).filter(a=>canDo(o,me,a)),canRate:o.buyer===me.id&&o.status==='completed'&&o.rating==null});
 
   const session=(res,ctx,user)=>{const t=randomBytes(32).toString('hex');run('DELETE FROM sessions WHERE expires<?',Date.now());run('INSERT INTO sessions VALUES(?,?,?)',sha(t),user,Date.now()+SESSION);
     res.setHeader('Set-Cookie',`kiim=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION/1000}${ctx.https?'; Secure':''}`)};
@@ -135,9 +135,9 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
   on('POST','/items/:id/order','user',({me,p,body:b})=>{const ship=pick(b.ship,SHIP),name=str(b.name,80,2,'Enter the name of the person receiving the parcel','Введите имя получателя'),phone=str(b.phone,25,1,'Enter a phone number','Введите номер телефона'),address=str(b.address,200,5,'Enter the city and address','Введите город и адрес');
     if(!/^\+?[\d\s()-]+$/.test(phone)||phone.replace(/\D/g,'').length<10||phone.replace(/\D/g,'').length>15)fail(400,'Check the phone number','Проверьте номер телефона');
     return tx(()=>{const i=getItem(p[0]);if(i.seller===me.id)fail(400,'This is your own item','Это ваша вещь');if(i.status!=='active')fail(409,'Sorry, this item is no longer for sale','Вещь больше не продаётся');
-      const price=priceFor(i,me);if(Number(b.total)!==price+SHIP[ship]+FEE)fail(409,'The price has changed. Check the new total.','Цена изменилась. Проверьте новую сумму.');
+      const price=priceFor(i,me),fee=share(price,BUYER_PCT);if(Number(b.total)!==price+SHIP[ship]+fee)fail(409,'The price has changed. Check the new total.','Цена изменилась. Проверьте новую сумму.');
       run("UPDATE items SET status='sold' WHERE id=?",i.id);
-      const id=Number(run("INSERT INTO orders(item,buyer,seller,price,ship,ship_cost,fee,name,phone,address,status,created) VALUES(?,?,?,?,?,?,?,?,?,?,'paid',?)",i.id,me.id,i.seller,price,ship,SHIP[ship],FEE,name,phone,address,Date.now()).lastInsertRowid);
+      const id=Number(run("INSERT INTO orders(item,buyer,seller,price,ship,ship_cost,fee,commission,name,phone,address,status,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,'paid',?)",i.id,me.id,i.seller,price,ship,SHIP[ship],fee,share(price,SELLER_PCT),name,phone,address,Date.now()).lastInsertRowid);
       const c=chatId(i.id,me.id);run("UPDATE msgs SET state='replaced' WHERE chat IN(SELECT id FROM chats WHERE item=?) AND kind='offer' AND state='pending'",i.id);post(c,me.id,'order','paid',id);return {id}})});
   on('GET','/orders','user',({me})=>({orders:many('SELECT * FROM orders WHERE buyer=?1 OR seller=?1 ORDER BY id DESC LIMIT 200',me.id).map(o=>orderOut(o,me))}));
   on('GET','/orders/:id','user',({me,p})=>({order:orderOut(getOrder(p[0],me),me)}));
@@ -153,7 +153,7 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
   on('GET','/users/:id','any',({me,p})=>{const u=one('SELECT id,name,city,created FROM users WHERE id=?',p[0])||notFound(),own=me?.id===u.id;
     return {user:{...u,...rating(u.id)},items:list(many(`${ITEM} WHERE i.seller=? AND i.status IN(${own?"'active','sold','hidden'":"'active'"}) ORDER BY i.id DESC LIMIT 200`,u.id),me),reviews:many("SELECT o.rating,o.review,b.name FROM orders o JOIN users b ON b.id=o.buyer WHERE o.seller=? AND o.rating IS NOT NULL ORDER BY o.id DESC LIMIT 50",u.id)}});
 
-  on('GET','/admin','admin',({me})=>({reports:many('SELECT r.id,r.reason,r.item,u.name FROM reports r JOIN users u ON u.id=r.user WHERE r.open=1 ORDER BY r.id LIMIT 200').map(r=>({...r,item:itemOut(getItem(r.item),me)})),orders:many("SELECT * FROM orders WHERE status='problem' ORDER BY id LIMIT 200").map(o=>orderOut(o,me))}));
+  on('GET','/admin','admin',({me})=>({earned:one("SELECT count(*) sales,coalesce(sum(fee),0) buyers,coalesce(sum(commission),0) sellers FROM orders WHERE status='completed'"),waiting:one("SELECT coalesce(sum(fee+commission),0) n FROM orders WHERE status IN('paid','shipped','delivered','problem')").n,reports:many('SELECT r.id,r.reason,r.item,u.name FROM reports r JOIN users u ON u.id=r.user WHERE r.open=1 ORDER BY r.id LIMIT 200').map(r=>({...r,item:itemOut(getItem(r.item),me)})),orders:many("SELECT * FROM orders WHERE status='problem' ORDER BY id LIMIT 200").map(o=>orderOut(o,me))}));
   on('POST','/admin/reports/:id','admin',({p,body})=>{const r=one('SELECT * FROM reports WHERE id=?',p[0])||notFound();tx(()=>{if(body.remove){run("UPDATE items SET status='removed' WHERE id=? AND status<>'sold'",r.item);run('UPDATE reports SET open=0 WHERE item=?',r.item)}else run('UPDATE reports SET open=0 WHERE id=?',r.id)});return {}});
 
   // --- http
