@@ -104,6 +104,20 @@ test('TABYS earns its percent only on completed sales',async()=>{
   a=await adm('GET','/admin');assert.equal(a.waiting,before.waiting);assert.equal(a.earned.sales,before.earned.sales+1);assert.equal(a.earned.buyers-before.earned.buyers,fee);assert.equal(a.earned.sellers-before.earned.sellers,com);
   const c=(await order(oth,await list())).id;await oth('POST',`/orders/${c}/cancel`);assert.deepEqual((await adm('GET','/admin')).earned,a.earned);
 });
+test('seller balance and withdrawals',async()=>{
+  const s=await join_('Walletseller'),w=()=>s('GET','/wallet'),out=(amount,key='key-'+Math.random(),card='1234')=>s('POST','/withdrawals',{amount,card,key});
+  const id=(await s('POST','/items',good)).id,net=10000-share(10000,SELLER_PCT),o=(await order(buy,id)).id;
+  assert.equal((await w()).balance,0);assert.equal((await w()).pending,net);assert.equal((await out(100)).s,409);
+  await s('POST',`/orders/${o}/ship`);await buy('POST',`/orders/${o}/receive`);assert.equal((await out(100)).s,409);await buy('POST',`/orders/${o}/confirm`);
+  assert.equal((await w()).balance,net);assert.equal((await w()).pending,0);const owed=(await adm('GET','/admin')).owed;
+  for(const a of [0,-500,99,1.5,'x',null])assert.equal((await out(a)).s,400);assert.equal((await out(net+1)).s,409);
+  for(const c of ['123','12345','abcd','4400123412341234'])assert.equal((await out(100,undefined,c)).s,400);
+  const a=await out(1000,'same-key-1'),b=await out(1000,'same-key-1');assert.equal(a.s,200);assert.equal(a.id,b.id);assert.equal((await w()).balance,net-1000);
+  const rs=await Promise.all([out(net-1000),out(net-1000),out(net-1000)]);assert.deepEqual(rs.map(r=>r.s).sort(),[200,409,409]);
+  const z=await w();assert.equal(z.balance,0);assert.equal(z.withdrawals.length,2);assert.equal((await adm('GET','/admin')).owed,owed-net);
+  db.prepare("UPDATE withdrawals SET status='failed' WHERE id=?").run(a.id);assert.equal((await w()).balance,1000);
+  assert.equal((await oth('GET','/wallet')).withdrawals.length,0);assert.equal((await anon('GET','/wallet')).s,401);
+});
 test('an older database gets the seller fee column',()=>{
   const d=mkdtempSync(join(tmpdir(),'tabys-old-'));openDb(d).close();let x=new DatabaseSync(join(d,'tabys.db'));x.exec('ALTER TABLE orders DROP COLUMN commission');x.close();
   x=openDb(d);assert.equal(x.prepare('SELECT count(commission) n FROM orders').get().n,0);x.close();openDb(d).close();rmSync(d,{recursive:true});

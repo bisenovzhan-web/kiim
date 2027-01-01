@@ -44,6 +44,12 @@ Use any host that runs Docker or Node.js and has a permanent disk. Run one copy 
 
 `BUYER_PCT` and `SELLER_PCT` in `public/shared.js` set the fee on each sale, 5% from each side. For a 10 000 ₸ item the buyer pays 10 500 ₸ plus delivery, the seller gets 9 500 ₸ and TABYS keeps 1 000 ₸, before the payment company's own fee. Orders keep the fee they were made with. Admins see the total on the Moderation page.
 
+## Seller balance
+
+When a buyer confirms an order, the seller's share goes to their TABYS balance. They withdraw it to a card from My page. This is in test mode too: a withdrawal is only marked as sent.
+
+For real money, a licensed payment partner must hold the funds and make the payouts. Card numbers must be typed on the partner's page, never in this app, which keeps only the last 4 digits.
+
 ## Before real customers
 
 - **Payments are in test mode.** Orders are marked as paid without charging anyone. A payment provider that can hold and release money must be connected in `server.js`, where orders are created, confirmed, cancelled and refunded.

@@ -26,6 +26,10 @@ CREATE INDEX IF NOT EXISTS msgs_chat ON msgs(chat,id);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY,item INTEGER NOT NULL REFERENCES items(id),buyer INTEGER NOT NULL REFERENCES users(id),seller INTEGER NOT NULL REFERENCES users(id),price INTEGER NOT NULL,ship TEXT NOT NULL,ship_cost INTEGER NOT NULL,fee INTEGER NOT NULL,name TEXT NOT NULL,phone TEXT NOT NULL,address TEXT NOT NULL,track TEXT NOT NULL DEFAULT '',problem TEXT NOT NULL DEFAULT '',status TEXT NOT NULL,rating INTEGER,review TEXT NOT NULL DEFAULT '',created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS orders_buyer ON orders(buyer);
 CREATE INDEX IF NOT EXISTS orders_seller ON orders(seller);
+-- A seller's balance is never stored: it is completed sales minus withdrawals.
+-- card: last 4 digits only. Full card numbers must never reach this app. key: stops a repeated request from paying twice.
+-- status: processing, sent, failed (a failed withdrawal goes back to the balance)
+CREATE TABLE IF NOT EXISTS withdrawals(id INTEGER PRIMARY KEY,user INTEGER NOT NULL REFERENCES users(id),amount INTEGER NOT NULL CHECK(amount>0),card TEXT NOT NULL,status TEXT NOT NULL,key TEXT NOT NULL,created INTEGER NOT NULL,UNIQUE(user,key));
 CREATE TABLE IF NOT EXISTS reports(id INTEGER PRIMARY KEY,item INTEGER NOT NULL REFERENCES items(id),user INTEGER NOT NULL REFERENCES users(id),reason TEXT NOT NULL,open INTEGER NOT NULL DEFAULT 1,created INTEGER NOT NULL,UNIQUE(item,user));
 `);
   // Databases made before seller fees existed.

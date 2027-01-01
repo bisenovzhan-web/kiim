@@ -10,4 +10,4 @@ export const SHIP={pickup:900,courier:2000};
 // BUYER_PCT is added to what the buyer pays. SELLER_PCT is taken from what the seller gets.
 export const BUYER_PCT=5,SELLER_PCT=5;
 export const share=(price,pct)=>Math.round(price*pct/100);
-export const MIN_PRICE=500,MAX_PRICE=5000000,MIN_OFFER=100,MAX_PHOTOS=5;
+export const MIN_PRICE=500,MAX_PRICE=5000000,MIN_OFFER=100,MIN_WITHDRAW=100,MAX_PHOTOS=5;

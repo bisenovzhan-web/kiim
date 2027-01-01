@@ -5,7 +5,7 @@ import {readFile,writeFile,unlink} from 'node:fs/promises';
 import {join,extname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {openDb} from './db.js';
-import {CATS,WHO,COND,CITY,SIZES,SHIP,BUYER_PCT,SELLER_PCT,share,MIN_PRICE,MAX_PRICE,MIN_OFFER,MAX_PHOTOS} from './public/shared.js';
+import {CATS,WHO,COND,CITY,SIZES,SHIP,BUYER_PCT,SELLER_PCT,share,MIN_PRICE,MAX_PRICE,MIN_OFFER,MIN_WITHDRAW,MAX_PHOTOS} from './public/shared.js';
 
 const ROOT=fileURLToPath(new URL('.',import.meta.url)),PUB=join(ROOT,'public');
 const DAY=864e5,SESSION=30*DAY,PAGE=24,MAX_BODY=12e6,MAX_PHOTO=2e6;
@@ -157,10 +157,20 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
     // An admin is not part of the chat, so the message is posted for the side that gains.
     const from=me.id===o.buyer||me.id===o.seller?me.id:to==='refunded'?o.seller:o.buyer;post(chatId(o.item,o.buyer),from,'order',to,o.id);return {}}));
 
+  // --- seller balance. TEST MODE: a withdrawal is marked as sent and no money moves.
+  // With a payment provider: save it as 'processing', ask the provider to pay, then set 'sent' or 'failed' from its answer.
+  const sum=(q,...a)=>one(q,...a).n;
+  const balance=id=>sum("SELECT coalesce(sum(price-commission),0) n FROM orders WHERE seller=? AND status='completed'",id)-sum("SELECT coalesce(sum(amount),0) n FROM withdrawals WHERE user=? AND status<>'failed'",id);
+  on('GET','/wallet','user',({me})=>({balance:balance(me.id),pending:sum("SELECT coalesce(sum(price-commission),0) n FROM orders WHERE seller=? AND status IN('paid','shipped','delivered','problem')",me.id),
+    sales:many("SELECT o.id,i.title,o.price-o.commission amount FROM orders o JOIN items i ON i.id=o.item WHERE o.seller=? AND o.status='completed' ORDER BY o.id DESC LIMIT 100",me.id),withdrawals:many('SELECT id,amount,card,status,created FROM withdrawals WHERE user=? ORDER BY id DESC LIMIT 100',me.id)}));
+  on('POST','/withdrawals','user',({me,body})=>{limit('out:'+me.id,20,36e5);const card=str(body.card,4,4,'Enter the last 4 digits of the card','Введите последние 4 цифры карты');if(!/^\d{4}$/.test(card))fail(400,'Enter the last 4 digits of the card','Введите последние 4 цифры карты');const key=str(body.key,64,8,'Bad request','Неверный запрос');
+    return tx(()=>{const old=one('SELECT id FROM withdrawals WHERE user=? AND key=?',me.id,key);if(old)return old;const have=balance(me.id),n=int(body.amount,MIN_WITHDRAW,MAX_PRICE*1000,`The smallest withdrawal is ${MIN_WITHDRAW} ₸`,`Минимальная сумма вывода: ${MIN_WITHDRAW} ₸`);if(n>have)fail(409,'There is not enough money in your balance','На балансе недостаточно денег');
+      return {id:Number(run("INSERT INTO withdrawals(user,amount,card,status,key,created) VALUES(?,?,?,'sent',?,?)",me.id,n,card,key,Date.now()).lastInsertRowid)}})});
+
   on('GET','/users/:id','any',({me,p})=>{const u=one('SELECT id,name,city,created FROM users WHERE id=?',p[0])||notFound(),own=me?.id===u.id;
     return {user:{...u,...rating(u.id),followers:one('SELECT count(*) n FROM follows WHERE seller=?',u.id).n,following:!!me&&!!one('SELECT 1 x FROM follows WHERE user=? AND seller=?',me.id,u.id)},items:list(many(`${ITEM} WHERE i.seller=? AND i.status IN(${own?"'active','sold','hidden'":"'active'"}) ORDER BY i.id DESC LIMIT 200`,u.id),me),reviews:many("SELECT o.rating,o.review,b.name FROM orders o JOIN users b ON b.id=o.buyer WHERE o.seller=? AND o.rating IS NOT NULL ORDER BY o.id DESC LIMIT 50",u.id)}});
 
-  on('GET','/admin','admin',({me})=>({earned:one("SELECT count(*) sales,coalesce(sum(fee),0) buyers,coalesce(sum(commission),0) sellers FROM orders WHERE status='completed'"),waiting:one("SELECT coalesce(sum(fee+commission),0) n FROM orders WHERE status IN('paid','shipped','delivered','problem')").n,reports:many('SELECT r.id,r.reason,r.item,u.name FROM reports r JOIN users u ON u.id=r.user WHERE r.open=1 ORDER BY r.id LIMIT 200').map(r=>({...r,item:itemOut(getItem(r.item),me)})),orders:many("SELECT * FROM orders WHERE status='problem' ORDER BY id LIMIT 200").map(o=>orderOut(o,me))}));
+  on('GET','/admin','admin',({me})=>({earned:one("SELECT count(*) sales,coalesce(sum(fee),0) buyers,coalesce(sum(commission),0) sellers FROM orders WHERE status='completed'"),waiting:one("SELECT coalesce(sum(fee+commission),0) n FROM orders WHERE status IN('paid','shipped','delivered','problem')").n,owed:sum("SELECT coalesce(sum(price-commission),0) n FROM orders WHERE status='completed'")-sum("SELECT coalesce(sum(amount),0) n FROM withdrawals WHERE status<>'failed'"),reports:many('SELECT r.id,r.reason,r.item,u.name FROM reports r JOIN users u ON u.id=r.user WHERE r.open=1 ORDER BY r.id LIMIT 200').map(r=>({...r,item:itemOut(getItem(r.item),me)})),orders:many("SELECT * FROM orders WHERE status='problem' ORDER BY id LIMIT 200").map(o=>orderOut(o,me))}));
   on('POST','/admin/reports/:id','admin',({p,body})=>{const r=one('SELECT * FROM reports WHERE id=?',p[0])||notFound();tx(()=>{if(body.remove){run("UPDATE items SET status='removed' WHERE id=? AND status<>'sold'",r.item);run('UPDATE reports SET open=0 WHERE item=?',r.item)}else run('UPDATE reports SET open=0 WHERE id=?',r.id)});return {}});
 
   // --- http
