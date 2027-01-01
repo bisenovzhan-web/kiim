@@ -1,10 +1,12 @@
 import {DatabaseSync} from 'node:sqlite';
-import {mkdirSync} from 'node:fs';
+import {mkdirSync,existsSync,renameSync} from 'node:fs';
 import {join} from 'node:path';
 
 export function openDb(dir){
   mkdirSync(join(dir,'photos'),{recursive:true});
-  const db=new DatabaseSync(join(dir,'kiim.db'));
+  // The app was called Kiim before; keep the data of older copies.
+  if(!existsSync(join(dir,'tabys.db')))for(const x of ['-wal','-shm',''])if(existsSync(join(dir,'kiim.db'+x)))renameSync(join(dir,'kiim.db'+x),join(dir,'tabys.db'+x));
+  const db=new DatabaseSync(join(dir,'tabys.db'));
   db.exec(`
 PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000;
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,email TEXT UNIQUE NOT NULL,name TEXT NOT NULL,city TEXT NOT NULL,pass TEXT NOT NULL,admin INTEGER NOT NULL DEFAULT 0,created INTEGER NOT NULL);
@@ -14,6 +16,8 @@ CREATE TABLE IF NOT EXISTS items(id INTEGER PRIMARY KEY,seller INTEGER NOT NULL 
 CREATE INDEX IF NOT EXISTS items_status ON items(status,id);
 CREATE INDEX IF NOT EXISTS items_seller ON items(seller);
 CREATE TABLE IF NOT EXISTS favs(user INTEGER NOT NULL REFERENCES users(id),item INTEGER NOT NULL REFERENCES items(id),PRIMARY KEY(user,item));
+CREATE TABLE IF NOT EXISTS follows(user INTEGER NOT NULL REFERENCES users(id),seller INTEGER NOT NULL REFERENCES users(id),PRIMARY KEY(user,seller));
+CREATE INDEX IF NOT EXISTS follows_seller ON follows(seller);
 CREATE TABLE IF NOT EXISTS chats(id INTEGER PRIMARY KEY,item INTEGER NOT NULL REFERENCES items(id),buyer INTEGER NOT NULL REFERENCES users(id),buyer_read INTEGER NOT NULL DEFAULT 0,seller_read INTEGER NOT NULL DEFAULT 0,UNIQUE(item,buyer));
 -- kind: text, offer (amount + state pending/accepted/declined/replaced), order (text = new order status)
 CREATE TABLE IF NOT EXISTS msgs(id INTEGER PRIMARY KEY,chat INTEGER NOT NULL REFERENCES chats(id),sender INTEGER NOT NULL REFERENCES users(id),kind TEXT NOT NULL,text TEXT NOT NULL DEFAULT '',amount INTEGER,state TEXT,created INTEGER NOT NULL);

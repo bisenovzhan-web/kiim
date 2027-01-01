@@ -8,12 +8,14 @@ coat:['M76 30L124 30L156 50L172 160L148 166L140 106L148 224H52L60 106L52 166L28 
 pants:['M62 30H138L152 214H112L100 98L88 214H48Z','<path d="M61 46H139M100 46V98M68 46Q70 66 60 68M132 46Q130 66 140 68"/>'],
 skirt:['M68 62H132L160 186Q100 204 40 186Z','<path d="M66 76H134M84 76L72 194M100 76V198M116 76L128 194"/>'],
 shoes:['M24 162L28 92Q50 108 72 82L98 110Q128 128 164 134Q182 142 180 162Z','<path d="M72 82L98 110M82 106L94 96M94 116L106 106M108 124L118 113M24 162H180"/><path d="M22 162H182V172Q182 178 174 178H30Q22 178 22 170Z" fill="#fff"/>'],
-bag:['M44 96H156L168 200H32Z','<path d="M70 96Q70 40 100 40Q130 40 130 96M44 120H156"/><rect x="90" y="112" width="20" height="18" rx="3" fill="#ffd94a"/>']};
+acc:['M46 146Q44 60 100 56Q156 60 154 146L162 150V190H38V150Z','<path d="M42 148H158M66 150V190M92 150V190M118 150V190M142 150V190M72 140Q70 90 88 70M128 140Q130 90 112 70"/><circle cx="100" cy="46" r="15" fill="#fff"/>'],
+book:['M48 42H146Q154 42 154 50V198H56Q46 198 46 188V44Z','<path d="M64 42V184M46 188Q46 184 56 184H154M84 78H134M84 96H118"/>'],
+bag:['M44 96H156L168 200H32Z','<path d="M70 96Q70 40 100 40Q130 40 130 96M44 120H156"/><rect x="90" y="112" width="20" height="18" rx="3" fill="#fff"/>']};
 let uid=0;
 export const art=(k,c,pat)=>{const id='c'+(uid++),[d,x]=SHAPE[k]||SHAPE.top;let p='';
  if(pat==='s')for(let y=30;y<230;y+=20)p+=`<rect y="${y}" width="200" height="8" fill="#fff" opacity=".75"/>`;
  if(pat==='d')for(let y=36;y<230;y+=20)for(let i=(y/20|0)%2*11;i<200;i+=22)p+=`<circle cx="${i}" cy="${y}" r="4" fill="#fff" opacity=".85"/>`;
  if(pat==='c')for(let i=20;i<230;i+=26)p+=`<path d="M${i} 0V240M0 ${i}H200" stroke="#fff" stroke-width="6" opacity=".38"/>`;
  return `<clipPath id="${id}"><path d="${d}"/></clipPath><path d="${d}" fill="${c}"/><g clip-path="url(#${id})">${p}<rect x="112" width="90" height="240" opacity=".13"/></g><g fill="none" stroke="#0008" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${x}</g>`};
-export const rail=()=>{const g=[['coat','#ffd94a',''],['dress','#ff8f7a','d'],['jacket','#f3f0e6','c'],['pants','#8fb7ff',''],['top','#ffb3cf','s']];
- return `<svg viewBox="0 0 560 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="560" height="330" fill="#1c28b4"/><circle cx="420" cy="150" r="150" fill="#3b4af0"/><path d="M0 290H560V330H0Z" fill="#141d8a"/><path d="M-10 44H570" stroke="#dfe3ff" stroke-width="9"/>${g.map(([k,c,p],n)=>`<g transform="translate(${n*102-10} 58)"><path d="M100 26V4Q100 -14 112 -14M100 14L64 42M100 14L136 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g transform="translate(0 8)">${art(k,c,p)}</g></g>`).join('')}</svg>`};
+export const rail=()=>{const g=[['coat','#ffffff',''],['dress','#ff8c9b','d'],['jacket','#f3f0e6','c'],['pants','#3a3a44',''],['top','#ff5a6e','s']];
+ return `<svg viewBox="0 0 560 330" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="560" height="330" fill="#a50d26"/><circle cx="420" cy="150" r="150" fill="#dc2c45"/><path d="M0 290H560V330H0Z" fill="#7d0a1e"/><path d="M-10 44H570" stroke="#ffe3e6" stroke-width="9"/>${g.map(([k,c,p],n)=>`<g transform="translate(${n*102-10} 58)"><path d="M100 26V4Q100 -14 112 -14M100 14L64 42M100 14L136 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/><g transform="translate(0 8)">${art(k,c,p)}</g></g>`).join('')}</svg>`};

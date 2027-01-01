@@ -63,7 +63,8 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
     const names=[];for(const p of parsed){if(typeof p==='string'){if(!names.includes(p))names.push(p);continue}const n=randomBytes(16).toString('hex')+'.jpg';await writeFile(join(dataDir,'photos',n),p);names.push(n)}
     return names}
   const dropPhotos=names=>Promise.all(names.map(n=>unlink(join(dataDir,'photos',n)).catch(()=>{})));
-  const readItem=b=>({title:str(b.title,70,3,'Write a title of 3 to 70 characters','Название: от 3 до 70 символов'),note:str(b.note??'',600,0,'The description is too long','Описание слишком длинное'),brand:str(b.brand??'',40,0,'The brand name is too long','Название бренда слишком длинное'),cat:pick(b.cat,CATS),who:pick(b.who,WHO),size:SIZES.includes(b.size)?b.size:fail(400,'Choose a size','Выберите размер'),cond:pick(b.cond,COND),city:pick(b.city,CITY),price:int(b.price,MIN_PRICE,MAX_PRICE,'Price must be a whole number from 500 to 5 000 000 ₸','Цена: целое число от 500 до 5 000 000 ₸')});
+  // Books have no size and are for everyone.
+  const readItem=b=>{if(b.cat==='book')b={...b,size:'One size',who:'u'};return {title:str(b.title,70,3,'Write a title of 3 to 70 characters','Название: от 3 до 70 символов'),note:str(b.note??'',600,0,'The description is too long','Описание слишком длинное'),brand:str(b.brand??'',40,0,'The brand name is too long','Название бренда слишком длинное'),cat:pick(b.cat,CATS),who:pick(b.who,WHO),size:SIZES.includes(b.size)?b.size:fail(400,'Choose a size','Выберите размер'),cond:pick(b.cond,COND),city:pick(b.city,CITY),price:int(b.price,MIN_PRICE,MAX_PRICE,'Price must be a whole number from 500 to 5 000 000 ₸','Цена: целое число от 500 до 5 000 000 ₸')}};
 
   // --- orders. Each action: who may do it, from which status, to which status
   const STEP={ship:[['seller'],['paid'],'shipped'],cancel:[['buyer','seller'],['paid'],'cancelled'],receive:[['buyer'],['shipped'],'delivered'],confirm:[['buyer','admin'],['delivered','problem'],'completed'],problem:[['buyer'],['shipped','delivered'],'problem'],refund:[['seller','admin'],['problem'],'refunded']};
@@ -74,7 +75,7 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
   const orderOut=(o,me)=>({id:o.id,price:o.price,ship:o.ship,shipCost:o.ship_cost,fee:o.fee,commission:o.commission,name:o.name,phone:o.phone,address:o.address,track:o.track,problem:o.problem,status:o.status,rating:o.rating,review:o.review,created:o.created,role:roles(o,me)[0],buyer:userName(o.buyer),seller:userName(o.seller),item:itemOut(getItem(o.item),me),can:Object.keys(STEP).filter(a=>canDo(o,me,a)),canRate:o.buyer===me.id&&o.status==='completed'&&o.rating==null});
 
   const session=(res,ctx,user)=>{const t=randomBytes(32).toString('hex');run('DELETE FROM sessions WHERE expires<?',Date.now());run('INSERT INTO sessions VALUES(?,?,?)',sha(t),user,Date.now()+SESSION);
-    res.setHeader('Set-Cookie',`kiim=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION/1000}${ctx.https?'; Secure':''}`)};
+    res.setHeader('Set-Cookie',`tabys=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION/1000}${ctx.https?'; Secure':''}`)};
   const list=(rows,me)=>rows.map(i=>itemOut(i,me));
 
   // --- routes: [method, pattern, access, handler]
@@ -93,16 +94,22 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
   on('POST','/login','any',async({body:b,ip,res,ctx})=>{const email=String(b.email??'').trim().toLowerCase().slice(0,120),key='login:'+ip+':'+email;limit(key,10,9e5);limit('loginip:'+ip,100,9e5);
     const u=one('SELECT * FROM users WHERE email=?',email),ok=await checkPass(String(b.password??'').slice(0,200),u?u.pass:await dummy);
     if(!u||!ok)fail(401,'Wrong email or password','Неверный email или пароль');hits.delete(key);session(res,ctx,u.id);return {user:meOut(u)}});
-  on('POST','/logout','user',({token,res})=>{run('DELETE FROM sessions WHERE hash=?',sha(token));res.setHeader('Set-Cookie','kiim=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');return {}});
+  on('POST','/logout','user',({token,res})=>{run('DELETE FROM sessions WHERE hash=?',sha(token));res.setHeader('Set-Cookie','tabys=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');return {}});
   on('PUT','/me','user',({me,body:b})=>{run('UPDATE users SET name=?,city=? WHERE id=?',str(b.name,40,2,'Enter your name','Введите имя'),pick(b.city,CITY),me.id);return {user:meOut(one('SELECT * FROM users WHERE id=?',me.id))}});
 
   on('GET','/items','any',({me,q})=>{const w=["i.status='active'"],a=[];
     for(const word of (q.get('q')||'').toLowerCase().trim().slice(0,100).split(/\s+/).filter(Boolean)){w.push("i.search LIKE ? ESCAPE '\\'");a.push('%'+word.replace(/[\\%_]/g,'\\$&')+'%')}
     for(const k of ['cat','who','size','city'])if(q.get(k)){w.push(`i.${k}=?`);a.push(q.get(k))}
+    if(q.get('brand')){w.push('i.brand=? COLLATE NOCASE');a.push(q.get('brand').slice(0,40))}
+    const min=Number(q.get('min'));if(min>0){w.push('i.price>=?');a.push(min)}
+    if(q.get('following')){if(!me)return {items:[],total:0};w.push('i.seller IN(SELECT seller FROM follows WHERE user=?)');a.push(me.id)}
     const max=Number(q.get('max'));if(max>0){w.push('i.price<=?');a.push(max)}
     if(q.get('fav')){if(!me)return {items:[],total:0};w[0]="i.status IN('active','sold')";w.push('i.id IN(SELECT item FROM favs WHERE user=?)');a.push(me.id)}
     const sort={low:'i.price,i.id DESC',high:'i.price DESC,i.id DESC'}[q.get('sort')]||'i.id DESC',page=Math.min(1e6,Math.max(0,Math.trunc(Number(q.get('page')))||0)),where=' WHERE '+w.join(' AND ');
     return {total:db.prepare('SELECT count(*) n FROM items i'+where).get(...a).n,items:list(db.prepare(`${ITEM}${where} ORDER BY ${sort} LIMIT ${PAGE} OFFSET ${page*PAGE}`).all(...a),me)}});
+  on('GET','/brands','any',()=>({brands:many("SELECT brand FROM items WHERE status='active' AND brand<>'' AND cat<>'book' GROUP BY brand COLLATE NOCASE ORDER BY count(*) DESC,brand LIMIT 100").map(b=>b.brand).sort((a,b)=>a.localeCompare(b))}));
+  on('GET','/follows','user',({me})=>({sellers:many('SELECT u.id,u.name FROM follows f JOIN users u ON u.id=f.seller WHERE f.user=? ORDER BY u.name LIMIT 500',me.id)}));
+  on('POST','/users/:id/follow','user',({me,p,body})=>{if(p[0]===me.id||!one('SELECT 1 x FROM users WHERE id=?',p[0]))notFound();if(body.on)run('INSERT OR IGNORE INTO follows VALUES(?,?)',me.id,p[0]);else run('DELETE FROM follows WHERE user=? AND seller=?',me.id,p[0]);return {}});
   on('GET','/items/:id','any',({me,p})=>{const i=getItem(p[0]);if(!visible(i,me))notFound();const r=rating(i.seller);
     return {item:{...itemOut(i,me),yourPrice:priceFor(i,me),rating:r.avg,reviews:r.reviews,order:me?one("SELECT id FROM orders WHERE item=?1 AND (buyer=?2 OR seller=?2) AND status<>'cancelled' ORDER BY id DESC LIMIT 1",i.id,me.id)?.id:undefined},similar:list(many(ITEM+" WHERE i.status='active' AND i.id<>? ORDER BY (i.cat=?)*2+(i.who=?) DESC,i.id DESC LIMIT 4",i.id,i.cat,i.who),me)}});
   on('POST','/items','user',async({me,body})=>{limit('item:'+me.id,60,DAY);const d=readItem(body),ph=await savePhotos(body.photos);
@@ -151,7 +158,7 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
     const from=me.id===o.buyer||me.id===o.seller?me.id:to==='refunded'?o.seller:o.buyer;post(chatId(o.item,o.buyer),from,'order',to,o.id);return {}}));
 
   on('GET','/users/:id','any',({me,p})=>{const u=one('SELECT id,name,city,created FROM users WHERE id=?',p[0])||notFound(),own=me?.id===u.id;
-    return {user:{...u,...rating(u.id)},items:list(many(`${ITEM} WHERE i.seller=? AND i.status IN(${own?"'active','sold','hidden'":"'active'"}) ORDER BY i.id DESC LIMIT 200`,u.id),me),reviews:many("SELECT o.rating,o.review,b.name FROM orders o JOIN users b ON b.id=o.buyer WHERE o.seller=? AND o.rating IS NOT NULL ORDER BY o.id DESC LIMIT 50",u.id)}});
+    return {user:{...u,...rating(u.id),followers:one('SELECT count(*) n FROM follows WHERE seller=?',u.id).n,following:!!me&&!!one('SELECT 1 x FROM follows WHERE user=? AND seller=?',me.id,u.id)},items:list(many(`${ITEM} WHERE i.seller=? AND i.status IN(${own?"'active','sold','hidden'":"'active'"}) ORDER BY i.id DESC LIMIT 200`,u.id),me),reviews:many("SELECT o.rating,o.review,b.name FROM orders o JOIN users b ON b.id=o.buyer WHERE o.seller=? AND o.rating IS NOT NULL ORDER BY o.id DESC LIMIT 50",u.id)}});
 
   on('GET','/admin','admin',({me})=>({earned:one("SELECT count(*) sales,coalesce(sum(fee),0) buyers,coalesce(sum(commission),0) sellers FROM orders WHERE status='completed'"),waiting:one("SELECT coalesce(sum(fee+commission),0) n FROM orders WHERE status IN('paid','shipped','delivered','problem')").n,reports:many('SELECT r.id,r.reason,r.item,u.name FROM reports r JOIN users u ON u.id=r.user WHERE r.open=1 ORDER BY r.id LIMIT 200').map(r=>({...r,item:itemOut(getItem(r.item),me)})),orders:many("SELECT * FROM orders WHERE status='problem' ORDER BY id LIMIT 200").map(o=>orderOut(o,me))}));
   on('POST','/admin/reports/:id','admin',({p,body})=>{const r=one('SELECT * FROM reports WHERE id=?',p[0])||notFound();tx(()=>{if(body.remove){run("UPDATE items SET status='removed' WHERE id=? AND status<>'sold'",r.item);run('UPDATE reports SET open=0 WHERE item=?',r.item)}else run('UPDATE reports SET open=0 WHERE id=?',r.id)});return {}});
@@ -173,7 +180,7 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
         return await file(res,PUB,name||'index.html','no-cache',head)}
       if(req.method!=='GET'){let from=null;try{from=req.headers.origin&&new URL(req.headers.origin).host}catch{from='?'}
         if(from&&from!==req.headers.host||!(req.headers['content-type']||'').startsWith('application/json'))fail(403,'Request refused','Запрос отклонён')}
-      const token=/(?:^|;\s*)kiim=([0-9a-f]{64})/.exec(req.headers.cookie||'')?.[1],me=token?one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=? AND s.expires>?',sha(token),Date.now()):undefined;
+      const token=/(?:^|;\s*)tabys=([0-9a-f]{64})/.exec(req.headers.cookie||'')?.[1],me=token?one('SELECT u.* FROM sessions s JOIN users u ON u.id=s.user WHERE s.hash=? AND s.expires>?',sha(token),Date.now()):undefined;
       const ip=trustProxy&&req.headers['x-forwarded-for']?.split(',').at(-1).trim()||req.socket.remoteAddress;
       for(const [m,re,access,h] of R){const k=m===req.method&&re.exec(path);if(!k)continue;
         if(access!=='any'&&!me)fail(401,'Please log in','Войдите в аккаунт');if(access==='admin'&&!me.admin)notFound();
@@ -188,6 +195,6 @@ export function createApp({dataDir=join(ROOT,'data'),demo=false,trustProxy=false
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
   const port=Number(process.env.PORT)||3000,{server}=createApp({dataDir:process.env.DATA_DIR||undefined,trustProxy:process.env.TRUST_PROXY==='1'});
-  server.listen(port,()=>console.log(`Kiim is running: http://localhost:${port}`));
+  server.listen(port,()=>console.log(`TABYS is running: http://localhost:${port}`));
   for(const s of ['SIGINT','SIGTERM'])process.on(s,()=>{server.close(()=>process.exit(0));server.closeIdleConnections();setTimeout(()=>process.exit(0),3000).unref()});
 }

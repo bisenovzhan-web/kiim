@@ -1,8 +1,8 @@
-# Kiim
+# TABYS
 
 A second-hand clothes marketplace for Kazakhstan, in English and Russian. It works in the browser and can be added to a phone's home screen.
 
-People can register, list clothes with up to 5 photos, search and filter, save favourites, chat, offer a price, order with delivery, confirm or report a problem, and rate the seller. Admins handle reported listings and disputed orders.
+People can register, list clothes, accessories and books with up to 5 photos, search and filter, save favourites, follow sellers, chat, offer a price, order with delivery, confirm or report a problem, and rate the seller. Admins handle reported listings and disputed orders.
 
 ## Run it
 
@@ -12,7 +12,7 @@ Needs Node.js 22.13 or newer. There is nothing else to install.
 npm run demo
 ```
 
-Opens a version with sample items at http://localhost:3000. Log in as a sample seller with `dana@demo.kiim` and the password `kiim-demo`. Its data is kept apart, in `data-demo`.
+Opens a version with sample items at http://localhost:3000. Log in as a sample seller with `dana@demo.tabys` and the password `tabys-demo`. Its data is kept apart, in `data-demo`.
 
 ```bash
 npm start
@@ -40,9 +40,9 @@ Use any host that runs Docker or Node.js and has a permanent disk. Run one copy 
 - `PORT`: port to listen on, 3000 by default
 - `TRUST_PROXY=1`: set this when the host puts its own HTTPS proxy in front of the app. The proxy must pass on `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`.
 
-## What Kiim earns
+## What TABYS earns
 
-`BUYER_PCT` and `SELLER_PCT` in `public/shared.js` set the fee on each sale, 5% from each side. For a 10 000 ₸ item the buyer pays 10 500 ₸ plus delivery, the seller gets 9 500 ₸ and Kiim keeps 1 000 ₸, before the payment company's own fee. Orders keep the fee they were made with. Admins see the total on the Moderation page.
+`BUYER_PCT` and `SELLER_PCT` in `public/shared.js` set the fee on each sale, 5% from each side. For a 10 000 ₸ item the buyer pays 10 500 ₸ plus delivery, the seller gets 9 500 ₸ and TABYS keeps 1 000 ₸, before the payment company's own fee. Orders keep the fee they were made with. Admins see the total on the Moderation page.
 
 ## Before real customers
 

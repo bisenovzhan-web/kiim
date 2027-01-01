@@ -8,7 +8,7 @@ import {openDb} from '../db.js';
 import {DatabaseSync} from 'node:sqlite';
 import {BUYER_PCT,SELLER_PCT,share} from '../public/shared.js';
 
-const dir=mkdtempSync(join(tmpdir(),'kiim-')),{server,db}=createApp({dataDir:dir});
+const dir=mkdtempSync(join(tmpdir(),'tabys-')),{server,db}=createApp({dataDir:dir});
 await new Promise(r=>server.listen(0,r));const base='http://localhost:'+server.address().port;
 test.after(()=>{server.close();server.closeAllConnections();rmSync(dir,{recursive:true})});
 const JPG='data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3]).toString('base64');
@@ -35,7 +35,7 @@ test('requests from other sites are refused',async()=>{
 });
 test('listing rules and ownership',async()=>{
   assert.equal((await anon('POST','/items',good)).s,401);
-  for(const x of [{price:499},{price:1.5},{price:'abc'},{price:null},{title:' '},{cat:'zzz'},{size:'99'},{photos:[]},{photos:['data:image/svg+xml;base64,AAAA']},{photos:['../../kiim.db']},{photos:Array(6).fill(JPG)}])assert.equal((await sel('POST','/items',{...good,...x})).s,400,JSON.stringify(x).slice(0,60));
+  for(const x of [{price:499},{price:1.5},{price:'abc'},{price:null},{title:' '},{cat:'zzz'},{size:'99'},{photos:[]},{photos:['data:image/svg+xml;base64,AAAA']},{photos:['../../tabys.db']},{photos:Array(6).fill(JPG)}])assert.equal((await sel('POST','/items',{...good,...x})).s,400,JSON.stringify(x).slice(0,60));
   const id=await list(),it=(await anon('GET','/items/'+id)).item;
   const ph=await fetch(base+'/photos/'+it.photos[0]);assert.equal(ph.status,200);assert.equal(ph.headers.get('content-type'),'image/jpeg');
   assert.equal((await buy('PUT','/items/'+id,good)).s,404);assert.equal((await buy('DELETE','/items/'+id)).s,404);
@@ -50,6 +50,22 @@ test('search',async()=>{
   assert.ok((await f({cat:'skirt',max:'7777'})).includes(id));assert.deepEqual(await f({cat:'skirt',max:'7000'}),[]);assert.deepEqual(await f({q:"' OR 1=1 --"}),[]);
   for(let i=0;i<25;i++)await list({title:'Page item',cat:'bag'});const a=await f({cat:'bag'}),b=await f({cat:'bag',page:1});assert.equal(a.length,24);assert.equal(b.length,1);assert.ok(!a.includes(b[0]));
   await buy('POST',`/items/${id}/fav`,{on:true});assert.equal((await buy('GET','/items?fav=1')).total,1);await buy('POST',`/items/${id}/fav`,{on:false});assert.equal((await buy('GET','/items?fav=1')).total,0);
+});
+test('brand, price range and books',async()=>{
+  const a=await list({brand:'Marc O’Polo',price:3000}),b=await list({brand:'MARC O’POLO',price:6000}),k=await list({cat:'book',size:'XL',who:'m',brand:'Author X',title:'Some book'}),f=async q=>(await anon('GET','/items?'+new URLSearchParams(q))).items.map(i=>i.id);
+  assert.deepEqual((await f({brand:'marc o’polo'})).sort(),[a,b].sort());assert.deepEqual(await f({brand:'Marc O’Polo',min:3001}),[b]);assert.deepEqual(await f({brand:'Marc O’Polo',min:3000,max:3000}),[a]);
+  const brands=(await anon('GET','/brands')).brands;assert.equal(brands.filter(x=>x.toLowerCase()==='marc o’polo').length,1);assert.ok(!brands.includes('Author X'));
+  const i=(await anon('GET','/items/'+k)).item;assert.equal(i.size,'One size');assert.equal(i.who,'u');
+});
+test('following sellers',async()=>{
+  const u='/users/'+sel.id;assert.equal((await anon('POST',u+'/follow',{on:true})).s,401);assert.equal((await sel('POST',u+'/follow',{on:true})).s,404);assert.equal((await buy('POST','/users/9999/follow',{on:true})).s,404);
+  assert.equal((await buy('GET','/items?following=1')).total,0);await buy('POST',u+'/follow',{on:true});await buy('POST',u+'/follow',{on:true});
+  const r=(await buy('GET',u)).user;assert.equal(r.followers,1);assert.equal(r.following,true);assert.equal((await oth('GET',u)).user.following,false);assert.ok((await buy('GET','/items?following=1')).total>0);assert.deepEqual((await buy('GET','/follows')).sellers.map(x=>x.id),[sel.id]);
+  await buy('POST',u+'/follow',{on:false});assert.equal((await buy('GET','/items?following=1')).total,0);assert.equal((await anon('GET','/items?following=1')).total,0);
+});
+test('data from before the new name is kept',()=>{
+  const d=mkdtempSync(join(tmpdir(),'tabys-old-'));const x=new DatabaseSync(join(d,'kiim.db'));x.exec('CREATE TABLE keep(a);INSERT INTO keep VALUES(7)');x.close();
+  const y=openDb(d);assert.equal(y.prepare('SELECT a FROM keep').get().a,7);y.close();rmSync(d,{recursive:true});
 });
 test('chat, offers and the agreed price',async()=>{
   const id=await list(),c=(await buy('POST',`/items/${id}/chat`)).id;assert.equal((await buy('POST',`/items/${id}/chat`)).id,c);assert.equal((await sel('POST',`/items/${id}/chat`)).s,404);
@@ -80,7 +96,7 @@ test('cancel, problem and refund',async()=>{
   assert.equal((await anon('GET','/items/'+id)).s,404);assert.equal((await buy('GET','/items/'+id)).item.status,'hidden');
   await sel('PUT','/items/'+id,{...good,photos:(await sel('GET','/items/'+id)).item.photos});assert.equal((await anon('GET','/items/'+id)).item.status,'active');
 });
-test('Kiim earns its percent only on completed sales',async()=>{
+test('TABYS earns its percent only on completed sales',async()=>{
   const before=(await adm('GET','/admin')),id=await list({price:9990}),o=(await order(buy,id,9990)).id,fee=share(9990,BUYER_PCT),com=share(9990,SELLER_PCT);
   const r=(await sel('GET','/orders/'+o)).order;assert.equal(r.fee,fee);assert.equal(r.commission,com);
   let a=await adm('GET','/admin');assert.equal(a.waiting-before.waiting,fee+com);assert.deepEqual(a.earned,before.earned);
@@ -89,7 +105,7 @@ test('Kiim earns its percent only on completed sales',async()=>{
   const c=(await order(oth,await list())).id;await oth('POST',`/orders/${c}/cancel`);assert.deepEqual((await adm('GET','/admin')).earned,a.earned);
 });
 test('an older database gets the seller fee column',()=>{
-  const d=mkdtempSync(join(tmpdir(),'kiim-old-'));openDb(d).close();let x=new DatabaseSync(join(d,'kiim.db'));x.exec('ALTER TABLE orders DROP COLUMN commission');x.close();
+  const d=mkdtempSync(join(tmpdir(),'tabys-old-'));openDb(d).close();let x=new DatabaseSync(join(d,'tabys.db'));x.exec('ALTER TABLE orders DROP COLUMN commission');x.close();
   x=openDb(d);assert.equal(x.prepare('SELECT count(commission) n FROM orders').get().n,0);x.close();openDb(d).close();rmSync(d,{recursive:true});
 });
 test('reports and moderation',async()=>{
@@ -97,6 +113,6 @@ test('reports and moderation',async()=>{
   const r=(await adm('GET','/admin')).reports.find(r=>r.item.id===id);assert.equal((await adm('POST','/admin/reports/'+r.id,{remove:true})).s,200);assert.equal((await anon('GET','/items/'+id)).s,404);
 });
 test('files outside the public folder stay private',async()=>{
-  for(const p of ['/..%2fserver.js','/%2e%2e/kiim.db','/photos/..%2fkiim.db','/%00','/%','/nope','//'])assert.equal((await fetch(base+p)).status,404,p);
+  for(const p of ['/..%2fserver.js','/%2e%2e/tabys.db','/photos/..%2ftabys.db','/%00','/%','/nope','//'])assert.equal((await fetch(base+p)).status,404,p);
   const h=await fetch(base+'/');assert.equal(h.status,200);assert.match(h.headers.get('content-security-policy'),/default-src 'self'/);
 });

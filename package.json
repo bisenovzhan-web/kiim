@@ -1,9 +1,9 @@
 {
-  "name": "kiim",
+  "name": "tabys",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Kiim, a second-hand clothes marketplace",
+  "description": "TABYS, a second-hand clothes marketplace",
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
